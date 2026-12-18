@@ -31,8 +31,8 @@ process.on('uncaughtException', (err) => console.error('UncaughtException:', err
 // --- Simple JSON Persistence ---
 const DATA_FILE = path.join(__dirname, 'wired_data.json');
 let db = {
-  economy: {}, // { userId: { balance: number, lastDaily: number } }
-  rrPanels: {} // { messageId: { channelId, guildId, title, roles: [{ roleId, label, emoji }] } }
+  economy: {},
+  rrPanels: {}
 };
 
 function loadDB() {
@@ -75,7 +75,9 @@ function buildRRComponents(roles) {
         .setLabel(r.label.slice(0, 80))
         .setStyle(ButtonStyle.Primary);
       if (r.emoji) {
-        try { btn.setEmoji(r.emoji); } catch (_) {}
+        try {
+          btn.setEmoji(r.emoji);
+        } catch (_) {}
       }
       row.addComponents(btn);
     }
@@ -155,7 +157,7 @@ const commandBuilders = [
 
   new SlashCommandBuilder()
     .setName('balance')
-    .setDescription('Check your or another user\'s coin balance')
+    .setDescription("Check your or another user's coin balance")
     .addUserOption((opt) => opt.setName('user').setDescription('Target user (optional)')),
 
   new SlashCommandBuilder()
@@ -189,15 +191,13 @@ const commandBuilders = [
 ];
 
 const commandsJSON = commandBuilders.map((c) => c.toJSON());
-
-// Temporary cache for pending /rredit selections: { userId: { newTitle, addRole, addLabel, addEmoji } }
 const pendingEdits = new Map();
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers]
+  intents: [GatewayIntentBits.Guilds]
 });
 
-client.once('clientReady', async () => {
+client.once('ready', async () => {
   console.log(`wired logged in as ${client.user.tag}`);
   const rest = new REST({ version: '10' }).setToken(TOKEN);
   try {
@@ -218,21 +218,21 @@ client.on('interactionCreate', async (interaction) => {
     // --- BUTTONS: Reaction Role Toggle ---
     if (interaction.isButton() && interaction.customId.startsWith('rr_toggle:')) {
       const roleId = interaction.customId.split(':')[1];
-      const member = interaction.member;
-      if (!interaction.guild || !member) {
-        return interaction.reply({ content: '❌ Use this inside a server.', flags: MessageFlags.Ephemeral });
+      if (!interaction.guild || !interaction.member) {
+        return interaction.reply({ content: 'Use this inside a server.', flags: MessageFlags.Ephemeral });
       }
+      const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
       const role = interaction.guild.roles.cache.get(roleId);
-      if (!role) {
-        return interaction.reply({ content: '❌ That role no longer exists.', flags: MessageFlags.Ephemeral });
+      if (!member || !role) {
+        return interaction.reply({ content: 'That role or member could not be found.', flags: MessageFlags.Ephemeral });
       }
 
       if (member.roles.cache.has(roleId)) {
         await member.roles.remove(roleId);
-        return interaction.reply({ content: `➖ Removed role **${role.name}**.`, flags: MessageFlags.Ephemeral });
+        return interaction.reply({ content: `Removed role **${role.name}**.`, flags: MessageFlags.Ephemeral });
       } else {
         await member.roles.add(roleId);
-        return interaction.reply({ content: `✅ Added role **${role.name}**.`, flags: MessageFlags.Ephemeral });
+        return interaction.reply({ content: `Added role **${role.name}**.`, flags: MessageFlags.Ephemeral });
       }
     }
 
@@ -244,7 +244,7 @@ client.on('interactionCreate', async (interaction) => {
 
       if (!pending || !panel) {
         return interaction.reply({
-          content: '❌ Edit session expired or panel not found. Run `/rredit` again.',
+          content: 'Edit session expired or panel not found. Run `/rredit` again.',
           flags: MessageFlags.Ephemeral
         });
       }
@@ -263,11 +263,11 @@ client.on('interactionCreate', async (interaction) => {
 
       const channel = await client.channels.fetch(panel.channelId).catch(() => null);
       if (!channel || !channel.isTextBased()) {
-        return interaction.reply({ content: '❌ Could not find the panel channel.', flags: MessageFlags.Ephemeral });
+        return interaction.reply({ content: 'Could not find the panel channel.', flags: MessageFlags.Ephemeral });
       }
       const targetMsg = await channel.messages.fetch(msgId).catch(() => null);
       if (!targetMsg) {
-        return interaction.reply({ content: '❌ Could not find the panel message.', flags: MessageFlags.Ephemeral });
+        return interaction.reply({ content: 'Could not find the panel message.', flags: MessageFlags.Ephemeral });
       }
 
       await targetMsg.edit({
@@ -279,7 +279,7 @@ client.on('interactionCreate', async (interaction) => {
       pendingEdits.delete(interaction.user.id);
 
       return interaction.update({
-        content: `✅ Updated panel **${panel.title}**!`,
+        content: `Updated panel **${panel.title}**.`,
         components: []
       });
     }
@@ -314,12 +314,12 @@ client.on('interactionCreate', async (interaction) => {
       saveDB();
 
       return interaction.reply({
-        content: `✅ Reaction role panel created in ${targetChannel}.`,
+        content: `Reaction role panel created in ${targetChannel}.`,
         flags: MessageFlags.Ephemeral
       });
     }
 
-    // --- /rredit (No message ID needed) ---
+    // --- /rredit ---
     if (cmd === 'rredit') {
       const newTitle = interaction.options.getString('new_title');
       const addRole = interaction.options.getRole('add_role');
@@ -328,7 +328,7 @@ client.on('interactionCreate', async (interaction) => {
 
       if (!newTitle && !addRole) {
         return interaction.reply({
-          content: '❌ Provide at least `new_title` or `add_role` to edit a panel.',
+          content: 'Provide at least `new_title` or `add_role` to edit a panel.',
           flags: MessageFlags.Ephemeral
         });
       }
@@ -339,7 +339,7 @@ client.on('interactionCreate', async (interaction) => {
 
       if (panelsInChannel.length === 0) {
         return interaction.reply({
-          content: '❌ No reaction role panels found in this channel. Create one with `/reactionroles` first.',
+          content: 'No reaction role panels found in this channel. Create one with `/reactionroles` first.',
           flags: MessageFlags.Ephemeral
         });
       }
@@ -369,11 +369,11 @@ client.on('interactionCreate', async (interaction) => {
       const text = interaction.options.getString('text');
       const targetChannel = interaction.options.getChannel('channel') || interaction.channel;
       if (!targetChannel || !targetChannel.isTextBased()) {
-        return interaction.reply({ content: '❌ Invalid channel.', flags: MessageFlags.Ephemeral });
+        return interaction.reply({ content: 'Invalid channel.', flags: MessageFlags.Ephemeral });
       }
       await targetChannel.send({ content: text });
       return interaction.reply({
-        content: `✅ Anonymous message sent in ${targetChannel}.`,
+        content: `Anonymous message sent in ${targetChannel}.`,
         flags: MessageFlags.Ephemeral
       });
     }
@@ -384,10 +384,10 @@ client.on('interactionCreate', async (interaction) => {
       const text = interaction.options.getString('text');
       try {
         await user.send({ content: text });
-        return interaction.reply({ content: `✅ DM sent to **${user.username}**.`, flags: MessageFlags.Ephemeral });
+        return interaction.reply({ content: `DM sent to **${user.username}**.`, flags: MessageFlags.Ephemeral });
       } catch {
         return interaction.reply({
-          content: `❌ Could not DM **${user.username}** (they may have DMs closed).`,
+          content: `Could not DM **${user.username}** (they may have DMs closed).`,
           flags: MessageFlags.Ephemeral
         });
       }
@@ -410,7 +410,7 @@ client.on('interactionCreate', async (interaction) => {
       if (remaining > 0) {
         const nextSec = Math.floor((Date.now() + remaining) / 1000);
         return interaction.reply({
-          content: `⏳ You already claimed your daily. Come back <t:${nextSec}:R>.`,
+          content: `You already claimed your daily. Come back <t:${nextSec}:R>.`,
           flags: MessageFlags.Ephemeral
         });
       }
@@ -430,7 +430,7 @@ client.on('interactionCreate', async (interaction) => {
 
       if (acc.balance < amount) {
         return interaction.reply({
-          content: `❌ You only have **${acc.balance.toLocaleString()}** coins.`,
+          content: `You only have **${acc.balance.toLocaleString()}** coins.`,
           flags: MessageFlags.Ephemeral
         });
       }
@@ -458,7 +458,7 @@ client.on('interactionCreate', async (interaction) => {
 
       if (acc.balance < amount) {
         return interaction.reply({
-          content: `❌ You only have **${acc.balance.toLocaleString()}** coins.`,
+          content: `You only have **${acc.balance.toLocaleString()}** coins.`,
           flags: MessageFlags.Ephemeral
         });
       }
@@ -477,13 +477,13 @@ client.on('interactionCreate', async (interaction) => {
         acc.balance += profit;
         saveDB();
         return interaction.reply({
-          content: `🎰 | ${r1} | ${r2} | ${r3} |\n🎉 Winner (${mult}x)! Profit: **+${profit.toLocaleString()}** coins. Balance: **${acc.balance.toLocaleString()}**`
+          content: `🎰 | ${r1} | ${r2} | ${r3} |\nWinner (${mult}x)! Profit: **+${profit.toLocaleString()}** coins. Balance: **${acc.balance.toLocaleString()}**`
         });
       } else {
         acc.balance -= amount;
         saveDB();
         return interaction.reply({
-          content: `🎰 | ${r1} | ${r2} | ${r3} |\n💸 You lost **-${amount.toLocaleString()}** coins. Balance: **${acc.balance.toLocaleString()}**`
+          content: `🎰 | ${r1} | ${r2} | ${r3} |\nYou lost **-${amount.toLocaleString()}** coins. Balance: **${acc.balance.toLocaleString()}**`
         });
       }
     }
@@ -507,7 +507,7 @@ client.on('interactionCreate', async (interaction) => {
     }
   } catch (err) {
     console.error('Interaction error:', err);
-    const payload = { content: '❌ Error executing command.', flags: MessageFlags.Ephemeral };
+    const payload = { content: 'Error executing command.', flags: MessageFlags.Ephemeral };
     if (interaction.replied || interaction.deferred) {
       await interaction.followUp(payload).catch(() => {});
     } else {
