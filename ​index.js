@@ -21,48 +21,37 @@ const CLIENT_ID = process.env.WIRED_CLIENT_ID || process.env.CLIENT_ID;
 const GUILD_ID = process.env.WIRED_GUILD_ID || process.env.GUILD_ID;
 
 if (!TOKEN || !CLIENT_ID) {
-  console.error('Missing TOKEN (or DISCORD_TOKEN / WIRED_TOKEN) or CLIENT_ID in environment variables.');
+  console.error('Falta TOKEN (o DISCORD_TOKEN / WIRED_TOKEN) o CLIENT_ID en las variables de entorno.');
   process.exit(1);
 }
 
 process.on('unhandledRejection', (err) => console.error('UnhandledRejection:', err));
 process.on('uncaughtException', (err) => console.error('UncaughtException:', err));
 
-// --- Simple JSON Persistence ---
-const DATA_FILE = path.join(__dirname, 'wired_data.json');
-let db = {
-  economy: {},
-  rrPanels: {}
-};
+// --- Persistencia simple en JSON ---
+const DATA_FILE = path.join(__dirname, 'wired_rr.json');
+let rrPanels = {};
 
 function loadDB() {
   try {
     if (fs.existsSync(DATA_FILE)) {
-      const raw = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-      db = { economy: raw.economy || {}, rrPanels: raw.rrPanels || {} };
+      rrPanels = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) || {};
     }
   } catch (err) {
-    console.error('Error loading database:', err);
+    console.error('Error cargando wired_rr.json:', err);
+    rrPanels = {};
   }
 }
 
 function saveDB() {
   try {
-    fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2));
+    fs.writeFileSync(DATA_FILE, JSON.stringify(rrPanels, null, 2));
   } catch (err) {
-    console.error('Error saving database:', err);
+    console.error('Error guardando wired_rr.json:', err);
   }
 }
 
 loadDB();
-
-function getAccount(userId) {
-  if (!db.economy[userId]) {
-    db.economy[userId] = { balance: 1000, lastDaily: 0 };
-    saveDB();
-  }
-  return db.economy[userId];
-}
 
 function buildRRComponents(roles) {
   const rows = [];
@@ -89,105 +78,53 @@ function buildRRComponents(roles) {
 function buildRREmbed(title, roles) {
   const list = roles.length
     ? roles.map((r) => `${r.emoji ? r.emoji + ' ' : ''}<@&${r.roleId}> — **${r.label}**`).join('\n')
-    : 'No roles added yet.';
+    : 'No hay roles agregados todavía.';
   return new EmbedBuilder()
     .setTitle(title)
-    .setDescription(`Click a button below to add or remove a role:\n\n${list}`)
+    .setDescription(`Toca un botón abajo para darte o quitarte un rol:\n\n${list}`)
     .setColor(0x5865f2)
     .setFooter({ text: 'wired • Reaction Roles' });
 }
 
-// --- Slash Commands ---
+// --- Comandos Slash ---
 const commandBuilders = [
   new SlashCommandBuilder()
     .setName('reactionroles')
-    .setDescription('Create a button-based reaction role panel (no message ID needed)')
+    .setDescription('Crea un panel de reaction roles con botones (sin ID de mensaje)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles)
-    .addStringOption((opt) => opt.setName('title').setDescription('Panel title').setRequired(true))
-    .addRoleOption((opt) => opt.setName('role1').setDescription('First role').setRequired(true))
-    .addStringOption((opt) => opt.setName('label1').setDescription('Button label for role 1 (optional)'))
-    .addStringOption((opt) => opt.setName('emoji1').setDescription('Emoji for role 1 (optional)'))
-    .addRoleOption((opt) => opt.setName('role2').setDescription('Second role (optional)'))
-    .addStringOption((opt) => opt.setName('label2').setDescription('Button label for role 2 (optional)'))
-    .addStringOption((opt) => opt.setName('emoji2').setDescription('Emoji for role 2 (optional)'))
-    .addRoleOption((opt) => opt.setName('role3').setDescription('Third role (optional)'))
-    .addStringOption((opt) => opt.setName('label3').setDescription('Button label for role 3 (optional)'))
-    .addStringOption((opt) => opt.setName('emoji3').setDescription('Emoji for role 3 (optional)'))
+    .addStringOption((opt) => opt.setName('title').setDescription('Título del panel').setRequired(true))
+    .addRoleOption((opt) => opt.setName('role1').setDescription('Primer rol').setRequired(true))
+    .addStringOption((opt) => opt.setName('label1').setDescription('Texto del botón 1 (opcional)'))
+    .addStringOption((opt) => opt.setName('emoji1').setDescription('Emoji del botón 1 (opcional)'))
+    .addRoleOption((opt) => opt.setName('role2').setDescription('Segundo rol (opcional)'))
+    .addStringOption((opt) => opt.setName('label2').setDescription('Texto del botón 2 (opcional)'))
+    .addStringOption((opt) => opt.setName('emoji2').setDescription('Emoji del botón 2 (opcional)'))
+    .addRoleOption((opt) => opt.setName('role3').setDescription('Tercer rol (opcional)'))
+    .addStringOption((opt) => opt.setName('label3').setDescription('Texto del botón 3 (opcional)'))
+    .addStringOption((opt) => opt.setName('emoji3').setDescription('Emoji del botón 3 (opcional)'))
     .addChannelOption((opt) =>
       opt
         .setName('channel')
-        .setDescription('Target channel (defaults to current)')
+        .setDescription('Canal destino (por defecto el actual)')
         .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
     ),
 
   new SlashCommandBuilder()
     .setName('rredit')
-    .setDescription('Edit an existing reaction role panel in this channel (no message ID needed)')
+    .setDescription('Edita un panel de reaction roles de este canal (sin ID de mensaje)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles)
     .addStringOption((opt) =>
-      opt.setName('new_title').setDescription('New title for the selected panel (optional)')
+      opt.setName('new_title').setDescription('Nuevo título para el panel (opcional)')
     )
     .addRoleOption((opt) =>
-      opt.setName('add_role').setDescription('Role to add to the selected panel (optional)')
+      opt.setName('add_role').setDescription('Rol para agregar al panel (opcional)')
     )
     .addStringOption((opt) =>
-      opt.setName('add_label').setDescription('Button label for the added role (optional)')
+      opt.setName('add_label').setDescription('Texto del botón para el rol nuevo (opcional)')
     )
     .addStringOption((opt) =>
-      opt.setName('add_emoji').setDescription('Emoji for the added role (optional)')
-    ),
-
-  new SlashCommandBuilder()
-    .setName('message')
-    .setDescription('Send an anonymous message as wired')
-    .addStringOption((opt) => opt.setName('text').setDescription('Message content').setRequired(true))
-    .addChannelOption((opt) =>
-      opt
-        .setName('channel')
-        .setDescription('Target channel (optional)')
-        .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
-    ),
-
-  new SlashCommandBuilder()
-    .setName('dm')
-    .setDescription('Send a direct message to a user via wired')
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
-    .addUserOption((opt) => opt.setName('user').setDescription('User to DM').setRequired(true))
-    .addStringOption((opt) => opt.setName('text').setDescription('Message content').setRequired(true)),
-
-  new SlashCommandBuilder()
-    .setName('balance')
-    .setDescription("Check your or another user's coin balance")
-    .addUserOption((opt) => opt.setName('user').setDescription('Target user (optional)')),
-
-  new SlashCommandBuilder()
-    .setName('daily')
-    .setDescription('Claim your daily 500 coins'),
-
-  new SlashCommandBuilder()
-    .setName('coinflip')
-    .setDescription('Bet coins on a coin flip')
-    .addStringOption((opt) =>
-      opt
-        .setName('side')
-        .setDescription('Heads or tails')
-        .setRequired(true)
-        .addChoices({ name: 'Heads', value: 'heads' }, { name: 'Tails', value: 'tails' })
+      opt.setName('add_emoji').setDescription('Emoji para el rol nuevo (opcional)')
     )
-    .addIntegerOption((opt) =>
-      opt.setName('amount').setDescription('Amount to bet').setRequired(true).setMinValue(1)
-    ),
-
-  new SlashCommandBuilder()
-    .setName('slots')
-    .setDescription('Play the slot machine')
-    .addIntegerOption((opt) =>
-      opt.setName('amount').setDescription('Amount to bet').setRequired(true).setMinValue(1)
-    ),
-
-  new SlashCommandBuilder()
-    .setName('leaderboard')
-    .setDescription('Show the richest players')
 ];
 
 const commandsJSON = commandBuilders.map((c) => c.toJSON());
@@ -203,48 +140,48 @@ client.once('ready', async () => {
   try {
     if (GUILD_ID) {
       await rest.put(Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID), { body: commandsJSON });
-      console.log(`Registered ${commandsJSON.length} commands in guild ${GUILD_ID}.`);
+      console.log(`Registrados ${commandsJSON.length} comandos en el servidor ${GUILD_ID}.`);
     } else {
       await rest.put(Routes.applicationCommands(CLIENT_ID), { body: commandsJSON });
-      console.log(`Registered ${commandsJSON.length} global commands.`);
+      console.log(`Registrados ${commandsJSON.length} comandos globales.`);
     }
   } catch (err) {
-    console.error('Error registering commands:', err);
+    console.error('Error registrando comandos:', err);
   }
 });
 
 client.on('interactionCreate', async (interaction) => {
   try {
-    // --- BUTTONS: Reaction Role Toggle ---
+    // --- BOTONES: Dar / quitar rol ---
     if (interaction.isButton() && interaction.customId.startsWith('rr_toggle:')) {
       const roleId = interaction.customId.split(':')[1];
-      if (!interaction.guild || !interaction.member) {
-        return interaction.reply({ content: 'Use this inside a server.', flags: MessageFlags.Ephemeral });
+      if (!interaction.guild) {
+        return interaction.reply({ content: 'Usa esto dentro de un servidor.', flags: MessageFlags.Ephemeral });
       }
       const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
       const role = interaction.guild.roles.cache.get(roleId);
       if (!member || !role) {
-        return interaction.reply({ content: 'That role or member could not be found.', flags: MessageFlags.Ephemeral });
+        return interaction.reply({ content: 'No se encontró el rol o el miembro.', flags: MessageFlags.Ephemeral });
       }
 
       if (member.roles.cache.has(roleId)) {
         await member.roles.remove(roleId);
-        return interaction.reply({ content: `Removed role **${role.name}**.`, flags: MessageFlags.Ephemeral });
+        return interaction.reply({ content: `Se te quitó el rol **${role.name}**.`, flags: MessageFlags.Ephemeral });
       } else {
         await member.roles.add(roleId);
-        return interaction.reply({ content: `Added role **${role.name}**.`, flags: MessageFlags.Ephemeral });
+        return interaction.reply({ content: `Se te dio el rol **${role.name}**.`, flags: MessageFlags.Ephemeral });
       }
     }
 
-    // --- SELECT MENU: /rredit panel picker ---
+    // --- MENÚ: Elegir panel en /rredit ---
     if (interaction.isStringSelectMenu() && interaction.customId === 'rredit_select') {
       const msgId = interaction.values[0];
       const pending = pendingEdits.get(interaction.user.id);
-      const panel = db.rrPanels[msgId];
+      const panel = rrPanels[msgId];
 
       if (!pending || !panel) {
         return interaction.reply({
-          content: 'Edit session expired or panel not found. Run `/rredit` again.',
+          content: 'La sesión expiró o no se encontró el panel. Ejecuta `/rredit` otra vez.',
           flags: MessageFlags.Ephemeral
         });
       }
@@ -263,11 +200,11 @@ client.on('interactionCreate', async (interaction) => {
 
       const channel = await client.channels.fetch(panel.channelId).catch(() => null);
       if (!channel || !channel.isTextBased()) {
-        return interaction.reply({ content: 'Could not find the panel channel.', flags: MessageFlags.Ephemeral });
+        return interaction.reply({ content: 'No se encontró el canal del panel.', flags: MessageFlags.Ephemeral });
       }
       const targetMsg = await channel.messages.fetch(msgId).catch(() => null);
       if (!targetMsg) {
-        return interaction.reply({ content: 'Could not find the panel message.', flags: MessageFlags.Ephemeral });
+        return interaction.reply({ content: 'No se encontró el mensaje del panel.', flags: MessageFlags.Ephemeral });
       }
 
       await targetMsg.edit({
@@ -279,7 +216,7 @@ client.on('interactionCreate', async (interaction) => {
       pendingEdits.delete(interaction.user.id);
 
       return interaction.update({
-        content: `Updated panel **${panel.title}**.`,
+        content: `Panel **${panel.title}** actualizado.`,
         components: []
       });
     }
@@ -305,7 +242,7 @@ client.on('interactionCreate', async (interaction) => {
       const components = buildRRComponents(roles);
       const sent = await targetChannel.send({ embeds: [embed], components });
 
-      db.rrPanels[sent.id] = {
+      rrPanels[sent.id] = {
         channelId: targetChannel.id,
         guildId: interaction.guildId,
         title,
@@ -314,7 +251,7 @@ client.on('interactionCreate', async (interaction) => {
       saveDB();
 
       return interaction.reply({
-        content: `Reaction role panel created in ${targetChannel}.`,
+        content: `Panel de reaction roles creado en ${targetChannel}.`,
         flags: MessageFlags.Ephemeral
       });
     }
@@ -328,18 +265,18 @@ client.on('interactionCreate', async (interaction) => {
 
       if (!newTitle && !addRole) {
         return interaction.reply({
-          content: 'Provide at least `new_title` or `add_role` to edit a panel.',
+          content: 'Pon al menos `new_title` o `add_role` para editar el panel.',
           flags: MessageFlags.Ephemeral
         });
       }
 
-      const panelsInChannel = Object.entries(db.rrPanels)
+      const panelsInChannel = Object.entries(rrPanels)
         .filter(([, p]) => p.channelId === interaction.channelId)
         .slice(-25);
 
       if (panelsInChannel.length === 0) {
         return interaction.reply({
-          content: 'No reaction role panels found in this channel. Create one with `/reactionroles` first.',
+          content: 'No hay paneles de reaction roles en este canal. Crea uno con `/reactionroles` primero.',
           flags: MessageFlags.Ephemeral
         });
       }
@@ -348,166 +285,24 @@ client.on('interactionCreate', async (interaction) => {
 
       const menu = new StringSelectMenuBuilder()
         .setCustomId('rredit_select')
-        .setPlaceholder('Select a reaction role panel to edit')
+        .setPlaceholder('Elige el panel que quieres editar')
         .addOptions(
           panelsInChannel.map(([msgId, p]) => ({
             label: p.title.slice(0, 100),
-            description: `${p.roles.length} role(s)`,
+            description: `${p.roles.length} rol(es)`,
             value: msgId
           }))
         );
 
       return interaction.reply({
-        content: 'Choose which reaction role panel in this channel you want to update:',
+        content: 'Selecciona el panel de este canal que quieres actualizar:',
         components: [new ActionRowBuilder().addComponents(menu)],
         flags: MessageFlags.Ephemeral
       });
     }
-
-    // --- /message (Anonymous) ---
-    if (cmd === 'message') {
-      const text = interaction.options.getString('text');
-      const targetChannel = interaction.options.getChannel('channel') || interaction.channel;
-      if (!targetChannel || !targetChannel.isTextBased()) {
-        return interaction.reply({ content: 'Invalid channel.', flags: MessageFlags.Ephemeral });
-      }
-      await targetChannel.send({ content: text });
-      return interaction.reply({
-        content: `Anonymous message sent in ${targetChannel}.`,
-        flags: MessageFlags.Ephemeral
-      });
-    }
-
-    // --- /dm ---
-    if (cmd === 'dm') {
-      const user = interaction.options.getUser('user');
-      const text = interaction.options.getString('text');
-      try {
-        await user.send({ content: text });
-        return interaction.reply({ content: `DM sent to **${user.username}**.`, flags: MessageFlags.Ephemeral });
-      } catch {
-        return interaction.reply({
-          content: `Could not DM **${user.username}** (they may have DMs closed).`,
-          flags: MessageFlags.Ephemeral
-        });
-      }
-    }
-
-    // --- /balance ---
-    if (cmd === 'balance') {
-      const user = interaction.options.getUser('user') || interaction.user;
-      const acc = getAccount(user.id);
-      return interaction.reply({
-        content: `💰 **${user.username}** has **${acc.balance.toLocaleString()}** coins.`
-      });
-    }
-
-    // --- /daily ---
-    if (cmd === 'daily') {
-      const acc = getAccount(interaction.user.id);
-      const cooldown = 24 * 60 * 60 * 1000;
-      const remaining = acc.lastDaily + cooldown - Date.now();
-      if (remaining > 0) {
-        const nextSec = Math.floor((Date.now() + remaining) / 1000);
-        return interaction.reply({
-          content: `You already claimed your daily. Come back <t:${nextSec}:R>.`,
-          flags: MessageFlags.Ephemeral
-        });
-      }
-      acc.balance += 500;
-      acc.lastDaily = Date.now();
-      saveDB();
-      return interaction.reply({
-        content: `🎁 You claimed **500** coins! New balance: **${acc.balance.toLocaleString()}** coins.`
-      });
-    }
-
-    // --- /coinflip ---
-    if (cmd === 'coinflip') {
-      const side = interaction.options.getString('side');
-      const amount = interaction.options.getInteger('amount');
-      const acc = getAccount(interaction.user.id);
-
-      if (acc.balance < amount) {
-        return interaction.reply({
-          content: `You only have **${acc.balance.toLocaleString()}** coins.`,
-          flags: MessageFlags.Ephemeral
-        });
-      }
-
-      const result = Math.random() < 0.5 ? 'heads' : 'tails';
-      if (result === side) {
-        acc.balance += amount;
-        saveDB();
-        return interaction.reply({
-          content: `🪙 It landed on **${result}**! You won **+${amount.toLocaleString()}** coins. Balance: **${acc.balance.toLocaleString()}**`
-        });
-      } else {
-        acc.balance -= amount;
-        saveDB();
-        return interaction.reply({
-          content: `🪙 It landed on **${result}**! You lost **-${amount.toLocaleString()}** coins. Balance: **${acc.balance.toLocaleString()}**`
-        });
-      }
-    }
-
-    // --- /slots ---
-    if (cmd === 'slots') {
-      const amount = interaction.options.getInteger('amount');
-      const acc = getAccount(interaction.user.id);
-
-      if (acc.balance < amount) {
-        return interaction.reply({
-          content: `You only have **${acc.balance.toLocaleString()}** coins.`,
-          flags: MessageFlags.Ephemeral
-        });
-      }
-
-      const symbols = ['🍒', '🍋', '🔔', '⭐', '💎'];
-      const r1 = symbols[Math.floor(Math.random() * symbols.length)];
-      const r2 = symbols[Math.floor(Math.random() * symbols.length)];
-      const r3 = symbols[Math.floor(Math.random() * symbols.length)];
-
-      let mult = 0;
-      if (r1 === r2 && r2 === r3) mult = r1 === '💎' ? 10 : 5;
-      else if (r1 === r2 || r2 === r3 || r1 === r3) mult = 2;
-
-      if (mult > 0) {
-        const profit = amount * (mult - 1);
-        acc.balance += profit;
-        saveDB();
-        return interaction.reply({
-          content: `🎰 | ${r1} | ${r2} | ${r3} |\nWinner (${mult}x)! Profit: **+${profit.toLocaleString()}** coins. Balance: **${acc.balance.toLocaleString()}**`
-        });
-      } else {
-        acc.balance -= amount;
-        saveDB();
-        return interaction.reply({
-          content: `🎰 | ${r1} | ${r2} | ${r3} |\nYou lost **-${amount.toLocaleString()}** coins. Balance: **${acc.balance.toLocaleString()}**`
-        });
-      }
-    }
-
-    // --- /leaderboard ---
-    if (cmd === 'leaderboard') {
-      const top = Object.entries(db.economy)
-        .sort((a, b) => b[1].balance - a[1].balance)
-        .slice(0, 10);
-
-      const desc = top.length
-        ? top.map(([id, data], i) => `**${i + 1}.** <@${id}> — **${data.balance.toLocaleString()}** coins`).join('\n')
-        : 'No players yet.';
-
-      const embed = new EmbedBuilder()
-        .setTitle('🏆 wired Leaderboard')
-        .setDescription(desc)
-        .setColor(0xfee75c);
-
-      return interaction.reply({ embeds: [embed] });
-    }
   } catch (err) {
     console.error('Interaction error:', err);
-    const payload = { content: 'Error executing command.', flags: MessageFlags.Ephemeral };
+    const payload = { content: 'Error ejecutando el comando.', flags: MessageFlags.Ephemeral };
     if (interaction.replied || interaction.deferred) {
       await interaction.followUp(payload).catch(() => {});
     } else {
